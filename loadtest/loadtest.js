@@ -73,7 +73,7 @@ async function player(code, name, isHost) {
   const tk = await getTicket(code);
   if (!tk) return null;
   return new Promise(resolve => {
-    const c = { name, ws: null, joined: false, id: null, timer: null, lastSnap: 0, pending: new Map(), seq: 0, inMatch: false };
+    const c = { name, ws: null, joined: false, id: null, timer: null, lastSnap: 0, pending: new Map(), seq: 0, inMatch: false, recent: [], lastErr: null, joinedAt: 0 };
     clients.push(c);
     const s = now();
     const ws = new WebSocket(tk.url, { agent, headers: { Origin: new URL(BASE).origin }, handshakeTimeout: 20000 });
@@ -88,9 +88,11 @@ async function player(code, name, isHost) {
     });
     ws.on('message', raw => {
       let j; try { j = JSON.parse(raw); } catch { return; }
+      if (j.t !== 'snap') { c.recent.push(`${((now() - t0) / 1000).toFixed(1)}:${j.t}`); if (c.recent.length > 6) c.recent.shift(); }
+      c.lastMsgAt = now();
       if (DEBUG && !seenTypes.has(j.t)) { seenTypes.add(j.t); console.log(`[debug ${name}] first ${j.t}: ${String(raw).slice(0, 400)}`); }
       if (j.t === 'welcome') {
-        c.joined = true; c.id = j.you; M.join.push(now() - s); M.joinTotal.push(now() - sTotal); M.connected++; M.peakConnected = Math.max(M.peakConnected, M.connected);
+        c.joined = true; c.id = j.you; c.joinedAt = now(); M.join.push(now() - s); M.joinTotal.push(now() - sTotal); M.connected++; M.peakConnected = Math.max(M.peakConnected, M.connected);
         send({ t: 'preparing', preparationId: 1 });
         send({ t: 'ready', map: j.map, contentVersion: CV, preparationId: 1 });
         if (!isHost) send({ t: 'lobbyready', on: true });
@@ -112,11 +114,13 @@ async function player(code, name, isHost) {
         }
       }
     });
-    ws.on('error', e => { if (!c.joined) { bump(M.joinFail, e.message.slice(0, 60)); fin(null); } });
+    ws.on('error', e => { c.lastErr = (e.code || '') + ' ' + e.message.slice(0, 80); if (!c.joined) { bump(M.joinFail, e.message.slice(0, 60)); fin(null); } });
     ws.on('unexpected-response', (q, r) => { bump(M.joinFail, 'http' + r.statusCode); fin(null); });
-    ws.on('close', code => {
+    ws.on('close', (code, reason) => {
       clearInterval(c.timer);
-      if (c.joined) { M.connected--; if (!stopping) M.unexpectedClose.push({ name, code, at: ((now() - t0) / 1000).toFixed(1) }); }
+      if (c.joined) { M.connected--; if (!stopping) M.unexpectedClose.push({ name, code, reason: String(reason || ''), err: c.lastErr, at: ((now() - t0) / 1000).toFixed(1),
+        wall: new Date().toISOString().slice(11, 23), ageS: ((now() - c.joinedAt) / 1000).toFixed(1), inMatch: c.inMatch,
+        sinceLastMsgMs: Math.round(now() - (c.lastMsgAt || c.joinedAt)), recent: c.recent.join(' ') }); }
       fin(null);
     });
   });
