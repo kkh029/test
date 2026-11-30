@@ -30,7 +30,7 @@ if (process.env.HTTPS_PROXY && !process.env.NODE_USE_ENV_PROXY) {
 
 const now = () => performance.now();
 const M = {
-  roomCreate: [], roomCreateFail: {}, ticket: [], wsOpen: [], join: [], joinTotal: [], joinFail: {},
+  roomCreate: [], roomCreateFail: {}, rooms: [], ticket: [], wsOpen: [], join: [], joinTotal: [], joinFail: {},
   http: [], httpFail: 0, echo: [], snapGap: [], gapsOver150: 0, gapsOver500: 0,
   snaps: 0, snapBytes: 0, unexpectedClose: [], peakConnected: 0, connected: 0,
 };
@@ -49,7 +49,7 @@ async function createRoom() {
       body: JSON.stringify({ map: MAP, difficulty: 'NORMAL', fill: 'map', visibility: 'private', name: '' }) });
     const j = await r.json().catch(() => null);
     if (!r.ok || !j?.code) { bump(M.roomCreateFail, 'http' + r.status); return null; }
-    M.roomCreate.push(now() - s); return j.code;
+    M.roomCreate.push(now() - s); M.rooms.push(j.code); return j.code;
   } catch (e) { bump(M.roomCreateFail, e.cause?.code || e.message); return null; }
 }
 
