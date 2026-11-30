@@ -2,7 +2,7 @@
 // HTTP throughput/latency at fixed concurrency levels.
 // Usage: NODE_USE_ENV_PROXY=1 node httpburst.js [--path api/rooms] [--levels 10,25,50] [--secs 15]
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1]]), a), []));
-const BASE = args.base || 'https://kkh029.duckdns.org/fps/';
+const BASE = args.base || 'https://kkh029-sploki.duckdns.org/';
 const URL_ = BASE + (args.path ?? 'api/rooms');
 const LEVELS = (args.levels || '10,25,50').split(',').map(Number);
 const SECS = +(args.secs || 15);
