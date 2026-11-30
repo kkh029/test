@@ -32,7 +32,7 @@ const now = () => performance.now();
 const M = {
   roomCreate: [], roomCreateFail: {}, rooms: [], ticket: [], wsOpen: [], join: [], joinTotal: [], joinFail: {},
   http: [], httpFail: 0, echo: [], snapGap: [], gapsOver150: 0, gapsOver500: 0,
-  snaps: 0, snapBytes: 0, unexpectedClose: [], peakConnected: 0, connected: 0,
+  snaps: 0, snapBytes: 0, pings: 0, unexpectedClose: [], peakConnected: 0, connected: 0,
 };
 const t0 = now();
 const pct = (a, p) => { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p / 100 * s.length))]; };
@@ -73,7 +73,7 @@ async function player(code, name, isHost) {
   const tk = await getTicket(code);
   if (!tk) return null;
   return new Promise(resolve => {
-    const c = { name, ws: null, joined: false, id: null, timer: null, lastSnap: 0, pending: new Map(), seq: 0, inMatch: false, recent: [], lastErr: null, joinedAt: 0 };
+    const c = { name, ws: null, joined: false, id: null, timer: null, lastSnap: 0, pending: new Map(), seq: 0, inMatch: false, recent: [], lastErr: null, joinedAt: 0, pings: 0, lastPing: 0, pingGaps: [] };
     clients.push(c);
     const s = now();
     const ws = new WebSocket(tk.url, { agent, headers: { Origin: new URL(BASE).origin }, handshakeTimeout: 20000 });
@@ -114,13 +114,15 @@ async function player(code, name, isHost) {
         }
       }
     });
+    ws.on('ping', () => { const t = now(); if (c.lastPing) c.pingGaps.push(t - c.lastPing); c.pings++; c.lastPing = t; M.pings++; });
     ws.on('error', e => { c.lastErr = (e.code || '') + ' ' + e.message.slice(0, 80); if (!c.joined) { bump(M.joinFail, e.message.slice(0, 60)); fin(null); } });
     ws.on('unexpected-response', (q, r) => { bump(M.joinFail, 'http' + r.statusCode); fin(null); });
     ws.on('close', (code, reason) => {
       clearInterval(c.timer);
       if (c.joined) { M.connected--; if (!stopping) M.unexpectedClose.push({ name, code, reason: String(reason || ''), err: c.lastErr, at: ((now() - t0) / 1000).toFixed(1),
         wall: new Date().toISOString().slice(11, 23), ageS: ((now() - c.joinedAt) / 1000).toFixed(1), inMatch: c.inMatch,
-        sinceLastMsgMs: Math.round(now() - (c.lastMsgAt || c.joinedAt)), recent: c.recent.join(' ') }); }
+        sinceLastMsgMs: Math.round(now() - (c.lastMsgAt || c.joinedAt)), pings: c.pings, sinceLastPingMs: c.lastPing ? Math.round(now() - c.lastPing) : null,
+        pingGapAvgMs: c.pingGaps.length ? Math.round(c.pingGaps.reduce((a, b) => a + b, 0) / c.pingGaps.length) : null, recent: c.recent.join(' ') }); }
       fin(null);
     });
   });
@@ -163,7 +165,7 @@ function report(label) {
   console.log(`HTTP GET ms:    ${stat(M.http)} fail=${M.httpFail}`);
   console.log(`input->snap ms: ${stat(M.echo)}`);
   console.log(`snap gap ms:    ${stat(M.snapGap)} >150ms=${M.gapsOver150} >500ms=${M.gapsOver500}`);
-  console.log(`snaps=${M.snaps} rx=${(M.snapBytes / 1e6).toFixed(1)}MB unexpectedClose=${M.unexpectedClose.length}`);
+  console.log(`snaps=${M.snaps} rx=${(M.snapBytes / 1e6).toFixed(1)}MB pings=${M.pings} unexpectedClose=${M.unexpectedClose.length}`);
 }
 
 (async () => {
